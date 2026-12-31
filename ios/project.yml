@@ -21,8 +21,6 @@ targets:
     sources:
       - path: MyMobileOnline
       - path: Shared
-    info:
-      path: MyMobileOnline/Info.plist
     entitlements:
       path: MyMobileOnline/MyMobileOnline.entitlements
     settings:
@@ -30,6 +28,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.mymobileonline.agent
         PRODUCT_NAME: MyMobileOnline
         INFOPLIST_FILE: MyMobileOnline/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
         CODE_SIGN_STYLE: Manual
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
     dependencies:
@@ -44,8 +43,6 @@ targets:
     sources:
       - path: BroadcastExtension
       - path: Shared
-    info:
-      path: BroadcastExtension/Info.plist
     entitlements:
       path: BroadcastExtension/BroadcastExtension.entitlements
     settings:
@@ -53,6 +50,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.mymobileonline.agent.broadcast
         PRODUCT_NAME: BroadcastExtension
         INFOPLIST_FILE: BroadcastExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
         CODE_SIGN_STYLE: Manual
         APPLICATION_EXTENSION_API_ONLY: "YES"
         SKIP_INSTALL: "YES"

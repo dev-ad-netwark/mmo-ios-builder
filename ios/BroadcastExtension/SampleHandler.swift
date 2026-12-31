@@ -16,6 +16,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var lastWidth = 0
     private var lastHeight = 0
 
+    private var windowStart: TimeInterval = 0
+    private var windowFrames = 0
+    private var windowBytes = 0
+
     override func broadcastStarted(withSetupInfo setupInfo: [String: NSObject]?) {
         guard SharedConfig.isPaired,
               let wsUrl = SharedConfig.wsUrl(serverUrl: SharedConfig.serverUrl, token: SharedConfig.deviceToken) else {
@@ -27,6 +31,12 @@ final class SampleHandler: RPBroadcastSampleHandler {
             finishBroadcastWithError(err)
             return
         }
+
+        windowStart = Date().timeIntervalSince1970
+        windowFrames = 0
+        windowBytes = 0
+        SharedConfig.isBroadcasting = true
+        SharedConfig.lastFrameAt = windowStart
 
         let config = URLSessionConfiguration.default
         config.waitsForConnectivity = true
@@ -40,14 +50,17 @@ final class SampleHandler: RPBroadcastSampleHandler {
     }
 
     override func broadcastPaused() {
+        SharedConfig.isBroadcasting = false
         sendStreamState(streaming: false, width: lastWidth, height: lastHeight)
     }
 
     override func broadcastResumed() {
+        SharedConfig.isBroadcasting = true
         sendStreamState(streaming: true, width: lastWidth, height: lastHeight)
     }
 
     override func broadcastFinished() {
+        SharedConfig.clearBroadcastStats()
         sendStreamState(streaming: false, width: lastWidth, height: lastHeight)
         webSocket?.cancel(with: .normalClosure, reason: nil)
         webSocket = nil
@@ -71,7 +84,6 @@ final class SampleHandler: RPBroadcastSampleHandler {
         lastFrameSentAt = now
         isSending = true
 
-        // Retain pixelBuffer safely across async queue dispatch
         let retainedBuffer = pixelBuffer
         frameQueue.async { [weak self] in
             guard let self = self else { return }
@@ -102,10 +114,29 @@ final class SampleHandler: RPBroadcastSampleHandler {
                     self.sentStreamState = true
                     self.lastWidth = outW
                     self.lastHeight = outH
+                    SharedConfig.liveWidth = outW
+                    SharedConfig.liveHeight = outH
                     self.sendStreamState(streaming: true, width: outW, height: outH)
                 }
 
                 ws.send(.data(jpegData)) { _ in }
+
+                let sentAt = Date().timeIntervalSince1970
+                self.windowFrames += 1
+                self.windowBytes += jpegData.count
+                SharedConfig.isBroadcasting = true
+                SharedConfig.lastFrameAt = sentAt
+
+                let elapsed = sentAt - self.windowStart
+                if elapsed >= 1.5 {
+                    let fps = Int((Double(self.windowFrames) / elapsed).rounded())
+                    let kbps = Int(((Double(self.windowBytes) * 8.0) / 1000.0 / elapsed).rounded())
+                    SharedConfig.liveFps = fps
+                    SharedConfig.liveKbps = kbps
+                    self.windowFrames = 0
+                    self.windowBytes = 0
+                    self.windowStart = sentAt
+                }
             }
         }
     }

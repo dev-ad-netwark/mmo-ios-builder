@@ -40,14 +40,20 @@
     <key>LSApplicationQueriesSchemes</key>
     <array>
         <string>instagram</string>
+        <string>barcelona</string>
         <string>fb</string>
         <string>fb-messenger</string>
         <string>whatsapp</string>
         <string>whatsapp-business</string>
-        <string>googlechrome</string>
-        <string>tg</string>
+        <string>snapchat</string>
         <string>twitter</string>
         <string>youtube</string>
+        <string>tg</string>
+        <string>googlechrome</string>
+        <string>googlegmail</string>
+        <string>comgooglemaps</string>
+        <string>photos-redirect</string>
+        <string>App-Prefs</string>
     </array>
 </dict>
 </plist>

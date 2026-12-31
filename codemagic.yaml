@@ -25,10 +25,13 @@ workflows:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             ONLY_ACTIVE_ARCH=NO
-      - name: Package unsigned IPA
+      - name: Verify NSExtension Info.plist & Package unsigned IPA
         script: |
           cd ios
           APP_PATH="build/Build/Products/Release-iphoneos/MyMobileOnline.app"
+          EXT_PLIST="$APP_PATH/PlugIns/BroadcastExtension.appex/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :NSExtension:NSExtensionPointIdentifier" "$EXT_PLIST"
+          /usr/libexec/PlistBuddy -c "Print :LSApplicationQueriesSchemes" "$APP_PATH/Info.plist" | head -n 5
           mkdir -p build/ipa/Payload
           cp -R "$APP_PATH" build/ipa/Payload/
           cd build/ipa

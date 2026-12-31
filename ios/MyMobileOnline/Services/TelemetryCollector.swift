@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import Network
 import AVFoundation
+import CoreTelephony
 import DeviceCheck
 import Darwin
 
@@ -9,14 +10,20 @@ enum TelemetryCollector {
 
     static let supportedUrlSchemes: [(name: String, packageName: String, scheme: String)] = [
         ("Instagram", "com.instagram.android", "instagram://"),
+        ("Threads", "com.instagram.barcelona", "barcelona://"),
         ("Facebook", "com.facebook.katana", "fb://"),
         ("Messenger", "com.facebook.orca", "fb-messenger://"),
         ("WhatsApp", "com.whatsapp", "whatsapp://"),
         ("WA Business", "com.whatsapp.w4b", "whatsapp-business://"),
-        ("Chrome", "com.android.chrome", "googlechrome://"),
-        ("Telegram", "org.telegram.messenger", "tg://"),
+        ("Snapchat", "com.snapchat.android", "snapchat://"),
         ("X", "com.twitter.android", "twitter://"),
-        ("YouTube", "com.google.android.youtube", "youtube://")
+        ("YouTube", "com.google.android.youtube", "youtube://"),
+        ("Telegram", "org.telegram.messenger", "tg://"),
+        ("Chrome", "com.android.chrome", "googlechrome://"),
+        ("Gmail", "com.google.android.gm", "googlegmail://"),
+        ("Google Maps", "com.google.android.apps.maps", "comgooglemaps://"),
+        ("Photos", "com.google.android.apps.photos", "photos-redirect://"),
+        ("Settings", "com.android.settings", "App-Prefs://")
     ]
 
     static func modelIdentifier() -> String {
@@ -38,6 +45,7 @@ enum TelemetryCollector {
         networkTransport: String,
         isConnected: Bool,
         isExpensive: Bool,
+        isConstrained: Bool,
         lastPingMs: Int?
     ) -> [String: Any] {
         UIDevice.current.isBatteryMonitoringEnabled = true
@@ -61,27 +69,32 @@ enum TelemetryCollector {
         ]
         if let pct = batteryPct { batteryDict["levelPct"] = pct }
 
-        let totalRamMb = Int(process.physicalMemory / (1024 * 1024))
-        let usedRamMb = currentAppOrEstimatedUsedRamMb()
-
+        // Real system-wide RAM stats via Mach vm_statistics64
+        let mem = collectSystemMemory()
         let storage = collectStorage()
         let screenBounds = UIScreen.main.nativeBounds
         let screenScale = Int(UIScreen.main.nativeScale)
+        let brightnessPct = Int((UIScreen.main.brightness * 100).rounded())
         let localIp = findLocalIpv4()
         let tz = TimeZone.current
         let offsetHours = Double(tz.secondsFromGMT()) / 3600.0
         let offsetLabel = offsetHours >= 0 ? "UTC+\(offsetHours)" : "UTC\(offsetHours)"
         let thermal = thermalLabel(process.thermalState)
         let volumePct = Int((AVAudioSession.sharedInstance().outputVolume * 100).rounded())
-        let isVpn = detectVpnInterface()
+        let audioRoute = currentAudioRoute()
+        let isVpn = detectRealVpnInterface()
+        let cellularInfo = collectCellularInfo()
 
         var netDict: [String: Any] = [
             "isConnected": isConnected,
             "isValidated": isConnected,
             "transport": networkTransport,
-            "isMetered": isExpensive,
+            "isMetered": isExpensive || isConstrained,
             "isVpnActive": isVpn
         ]
+        if let carrier = cellularInfo.carrierName { netDict["carrierName"] = carrier }
+        if let iso = cellularInfo.countryIso { netDict["networkCountryIso"] = iso }
+        if let tech = cellularInfo.radioType { netDict["cellularType"] = tech }
         if let ip = localIp { netDict["localIp"] = ip }
         if let ping = lastPingMs { netDict["serverRttMs"] = ping }
 
@@ -94,7 +107,7 @@ enum TelemetryCollector {
                 "model": modelId,
                 "brand": "Apple",
                 "manufacturer": "Apple",
-                "device": modelId,
+                "device": device.name,
                 "hardware": "arm64",
                 "primaryAbi": "arm64",
                 "osVersion": "iOS \(device.systemVersion)",
@@ -102,17 +115,13 @@ enum TelemetryCollector {
             ],
             "battery": batteryDict,
             "network": netDict,
-            "memory": [
-                "totalMb": totalRamMb,
-                "usedMb": usedRamMb,
-                "availableMb": max(0, totalRamMb - usedRamMb),
-                "lowMemory": false
-            ],
+            "memory": mem,
             "storage": storage,
             "screen": [
                 "widthPx": Int(screenBounds.width),
                 "heightPx": Int(screenBounds.height),
-                "densityDpi": screenScale * 160
+                "densityDpi": screenScale * 160,
+                "brightnessPct": brightnessPct
             ],
             "environment": [
                 "timezoneId": tz.identifier,
@@ -123,9 +132,10 @@ enum TelemetryCollector {
                 "isScreenOn": true,
                 "isScreenLocked": false,
                 "isPowerSaveMode": process.isLowPowerModeEnabled,
-                "isDozeMode": false,
+                "isDozeMode": isConstrained,
                 "thermalStatus": thermal,
-                "mediaVolumePct": volumePct
+                "mediaVolumePct": volumePct,
+                "audioRoute": audioRoute
             ],
             "socialApps": socialApps,
             "remoteControl": [
@@ -214,6 +224,83 @@ enum TelemetryCollector {
         return URL(string: item.scheme)
     }
 
+    private static func collectCellularInfo() -> (carrierName: String?, countryIso: String?, radioType: String?) {
+        let info = CTTelephonyNetworkInfo()
+        var carrierName: String?
+        var countryIso: String?
+        if let providers = info.serviceSubscriberCellularProviders {
+            for carrier in providers.values {
+                if let name = carrier.carrierName, !name.isEmpty, name != "--" {
+                    carrierName = name
+                    countryIso = carrier.isoCountryCode?.uppercased()
+                    break
+                }
+            }
+        }
+
+        var radioType: String?
+        if let techs = info.serviceCurrentRadioAccessTechnology?.values.first {
+            if #available(iOS 14.1, *) {
+                switch techs {
+                case CTRadioAccessTechnologyNR, CTRadioAccessTechnologyNRNSA: radioType = "5G"
+                case CTRadioAccessTechnologyLTE: radioType = "LTE (4G)"
+                case CTRadioAccessTechnologyWCDMA, CTRadioAccessTechnologyHSDPA, CTRadioAccessTechnologyHSUPA: radioType = "3G"
+                default: radioType = techs.replacingOccurrences(of: "CTRadioAccessTechnology", with: "")
+                }
+            } else if techs == CTRadioAccessTechnologyLTE {
+                radioType = "LTE (4G)"
+            }
+        }
+        return (carrierName, countryIso, radioType)
+    }
+
+    private static func currentAudioRoute() -> String {
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        guard let first = outputs.first else { return "Unknown" }
+        switch first.portType {
+        case .builtInSpeaker: return "Speaker"
+        case .builtInReceiver: return "Earpiece"
+        case .bluetoothA2DP, .bluetoothHFP, .bluetoothLE: return "Bluetooth"
+        case .headphones, .headsetMic: return "Headphones"
+        default: return first.portName
+        }
+    }
+
+    private static func collectSystemMemory() -> [String: Any] {
+        let totalMb = Int(ProcessInfo.processInfo.physicalMemory / (1024 * 1024))
+        var pageSize: vm_size_t = 0
+        host_page_size(mach_host_self(), &pageSize)
+
+        var vmStats = vm_statistics64()
+        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &vmStats) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &count)
+            }
+        }
+
+        if result == KERN_SUCCESS {
+            let active = UInt64(vmStats.active_count) * UInt64(pageSize)
+            let wired = UInt64(vmStats.wire_count) * UInt64(pageSize)
+            let compressed = UInt64(vmStats.compressor_page_count) * UInt64(pageSize)
+            let usedMb = Int((active + wired + compressed) / (1024 * 1024))
+            let clampedUsed = min(max(usedMb, 0), totalMb)
+            return [
+                "totalMb": totalMb,
+                "usedMb": clampedUsed,
+                "availableMb": max(0, totalMb - clampedUsed),
+                "lowMemory": Double(clampedUsed) / Double(max(1, totalMb)) > 0.88
+            ]
+        }
+
+        return [
+            "totalMb": totalMb,
+            "usedMb": 0,
+            "availableMb": totalMb,
+            "lowMemory": false
+        ]
+    }
+
     private static func thermalLabel(_ state: ProcessInfo.ThermalState) -> String {
         switch state {
         case .nominal: return "NONE"
@@ -239,20 +326,6 @@ enum TelemetryCollector {
             "usedGb": usedGb,
             "freeGb": freeGb
         ]
-    }
-
-    private static func currentAppOrEstimatedUsedRamMb() -> Int {
-        var info = mach_task_basic_info()
-        var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size) / 4
-        let kerr: kern_return_t = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: 1) {
-                task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
-            }
-        }
-        if kerr == KERN_SUCCESS {
-            return Int(info.resident_size / (1024 * 1024))
-        }
-        return 0
     }
 
     private static func findLocalIpv4() -> String? {
@@ -288,14 +361,14 @@ enum TelemetryCollector {
         return candidate
     }
 
-    private static func detectVpnInterface() -> Bool {
-        var ifaddr: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&ifaddr) == 0, let firstAddr = ifaddr else { return false }
-        defer { freeifaddrs(ifaddr) }
-
-        for ptr in sequence(first: firstAddr, next: { $0.pointee.ifa_next }) {
-            let name = String(cString: ptr.pointee.ifa_name)
-            if name.hasPrefix("utun") || name.hasPrefix("ipsec") || name.hasPrefix("ppp") {
+    /// Checks CFNetwork proxy settings to avoid false positives from iOS's built-in inactive utun interfaces.
+    private static func detectRealVpnInterface() -> Bool {
+        guard let cfDict = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any],
+              let scoped = cfDict["__SCOPED__"] as? [String: Any] else {
+            return false
+        }
+        for key in scoped.keys {
+            if key.contains("tap") || key.contains("tun") || key.contains("ppp") || key.contains("ipsec") || key.contains("utun") {
                 return true
             }
         }
