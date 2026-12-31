@@ -1,0 +1,56 @@
+﻿name: Build iOS IPA (Unsigned)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app + ReplayKit Broadcast Extension
+        working-directory: ios
+        run: |
+          xcodebuild clean build \
+            -project MyMobileOnline.xcodeproj \
+            -scheme MyMobileOnline \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            ONLY_ACTIVE_ARCH=NO
+
+      - name: Package unsigned IPA for Sideloadly
+        working-directory: ios
+        run: |
+          APP_PATH="build/Build/Products/Release-iphoneos/MyMobileOnline.app"
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          cd build/ipa
+          zip -r -q MyMobileOnline-unsigned.ipa Payload
+          ls -lh MyMobileOnline-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MyMobileOnline-unsigned-ipa
+          path: ios/build/ipa/MyMobileOnline-unsigned.ipa
+          retention-days: 14

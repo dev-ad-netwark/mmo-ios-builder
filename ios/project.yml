@@ -1,0 +1,58 @@
+name: MyMobileOnline
+options:
+  bundleIdPrefix: com.mymobileonline
+  deploymentTarget:
+    iOS: "15.0"
+  xcodeVersion: "16.0"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1" # iPhone
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_BITCODE: "NO"
+
+targets:
+  MyMobileOnline:
+    type: application
+    platform: iOS
+    sources:
+      - path: MyMobileOnline
+      - path: Shared
+    info:
+      path: MyMobileOnline/Info.plist
+    entitlements:
+      path: MyMobileOnline/MyMobileOnline.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mymobileonline.agent
+        PRODUCT_NAME: MyMobileOnline
+        INFOPLIST_FILE: MyMobileOnline/Info.plist
+        CODE_SIGN_STYLE: Manual
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+    dependencies:
+      - target: BroadcastExtension
+        embed: true
+    scheme:
+      testTargets: []
+
+  BroadcastExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: BroadcastExtension
+      - path: Shared
+    info:
+      path: BroadcastExtension/Info.plist
+    entitlements:
+      path: BroadcastExtension/BroadcastExtension.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mymobileonline.agent.broadcast
+        PRODUCT_NAME: BroadcastExtension
+        INFOPLIST_FILE: BroadcastExtension/Info.plist
+        CODE_SIGN_STYLE: Manual
+        APPLICATION_EXTENSION_API_ONLY: "YES"
+        SKIP_INSTALL: "YES"
