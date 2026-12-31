@@ -89,7 +89,7 @@ struct ContentView: View {
                 .font(.caption)
                 .foregroundColor(textMuted)
 
-            TextField("Server URL (http://192.168.1.33:3001)", text: $agent.serverUrl)
+            TextField("Server URL (http://13.140.200.211:3001)", text: $agent.serverUrl)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .padding(10)

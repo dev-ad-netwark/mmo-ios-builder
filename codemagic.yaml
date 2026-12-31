@@ -13,7 +13,7 @@ workflows:
           brew install xcodegen
       - name: Inject Auto-Pair config from Codemagic Secrets
         script: |
-          SERVER_URL="${DEFAULT_SERVER_URL:-http://192.168.1.33:3001}"
+          SERVER_URL="${DEFAULT_SERVER_URL:-http://13.140.200.211:3001}"
           PAIR_KEY="${AUTO_PAIR_KEY:-}"
           if [ -n "$PAIR_KEY" ]; then
             echo "AUTO_PAIR_KEY detected -> baking zero-tap Auto-Pair into iOS build"
