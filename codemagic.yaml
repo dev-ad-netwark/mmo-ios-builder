@@ -8,6 +8,24 @@ workflows:
         script: |
           xcodebuild -version
           brew install xcodegen
+      - name: Inject Auto-Pair config from Codemagic Secrets
+        script: |
+          SERVER_URL="${DEFAULT_SERVER_URL:-http://192.168.1.33:3001}"
+          PAIR_KEY="${AUTO_PAIR_KEY:-}"
+          if [ -n "$PAIR_KEY" ]; then
+            echo "AUTO_PAIR_KEY detected -> baking zero-tap Auto-Pair into iOS build"
+          else
+            echo "No AUTO_PAIR_KEY set -> token pairing fallback enabled"
+          fi
+          cat > ios/Shared/BuildConfig.swift <<EOF
+          import Foundation
+
+          enum BuildConfig {
+              static let defaultServerUrl = "${SERVER_URL}"
+              static let autoPairKey = "${PAIR_KEY}"
+              static let appVersion = "1.0.0"
+          }
+          EOF
       - name: Generate Xcode project
         script: |
           cd ios
