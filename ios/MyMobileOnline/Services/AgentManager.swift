@@ -7,7 +7,7 @@ import Combine
 final class AgentManager: ObservableObject {
 
     @Published var isPaired: Bool = SharedConfig.isPaired
-    @Published var serverUrl: String = SharedConfig.serverUrl
+    @Published var serverUrl: String = SharedConfig.serverUrl.isEmpty ? BuildConfig.defaultServerUrl : SharedConfig.serverUrl
     @Published var deviceName: String = SharedConfig.deviceName.isEmpty ? UIDevice.current.name : SharedConfig.deviceName
     @Published var wsConnected: Bool = false
     @Published var pairingBusy: Bool = false
@@ -29,7 +29,7 @@ final class AgentManager: ObservableObject {
     @Published var lastIntegrityStatus: String = "Not checked"
     @Published var lastSyncTime: String = "Never"
     @Published var appsCount: Int = 0
-    @Published var statusLog: String = "Idle"
+    @Published var statusLog: String = "Connecting..."
     @Published var recentLogs: [String] = []
 
     @Published var streamFps: Int = SharedConfig.streamFps {
@@ -54,6 +54,7 @@ final class AgentManager: ObservableObject {
     private var telemetryTimer: Timer?
     private var uiPollTimer: Timer?
     private var reconnectTask: Task<Void, Never>?
+    private var autoPairLoopTask: Task<Void, Never>?
     private var activeObserver: NSObjectProtocol?
 
     init() {
@@ -62,8 +63,8 @@ final class AgentManager: ObservableObject {
         startBroadcastPollTimer()
         if isPaired {
             startConnectedServices()
-        } else if !SharedConfig.skipAutoPairOnce && !BuildConfig.autoPairKey.isEmpty {
-            Task { await autoPair() }
+        } else {
+            startAutoPairLoop()
         }
     }
 
@@ -74,6 +75,7 @@ final class AgentManager: ObservableObject {
         pathMonitor.cancel()
         telemetryTimer?.invalidate()
         uiPollTimer?.invalidate()
+        autoPairLoopTask?.cancel()
     }
 
     private func log(_ msg: String) {
@@ -94,11 +96,15 @@ final class AgentManager: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                guard let self = self, self.isPaired else { return }
-                if !self.wsConnected {
-                    self.connectWebSocket()
+                guard let self = self else { return }
+                if self.isPaired {
+                    if !self.wsConnected {
+                        self.connectWebSocket()
+                    }
+                    await self.syncTelemetry()
+                } else {
+                    await self.autoPair()
                 }
-                await self.syncTelemetry()
             }
         }
     }
@@ -143,47 +149,43 @@ final class AgentManager: ObservableObject {
                 self.isConstrained = constrained
                 self.networkTransport = transport
                 self.lastNetwork = transport
-                if changed && connected && self.isPaired {
-                    self.log("Network changed → \(transport)")
-                    if !self.wsConnected {
-                        self.connectWebSocket()
+                if changed && connected {
+                    self.log("Network → \(transport)")
+                    if self.isPaired {
+                        if !self.wsConnected {
+                            self.connectWebSocket()
+                        }
+                        await self.syncTelemetry()
+                    } else {
+                        await self.autoPair()
                     }
-                    await self.syncTelemetry()
                 }
             }
         }
         pathMonitor.start(queue: monitorQueue)
     }
 
-    func pasteFromClipboard() -> String? {
-        guard let raw = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !raw.isEmpty else {
-            return nil
-        }
-        if raw.hasPrefix("{"),
-           let data = raw.data(using: .utf8),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            if let srv = json["server"] as? String {
-                serverUrl = srv
+    func startAutoPairLoop() {
+        autoPairLoopTask?.cancel()
+        autoPairLoopTask = Task {
+            while !Task.isCancelled && !self.isPaired {
+                await self.autoPair()
+                if self.isPaired { break }
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
-            if let tok = json["token"] as? String {
-                return tok.uppercased()
-            }
-        } else if raw.uppercased().hasPrefix("MMO-") {
-            return raw.uppercased()
-        } else if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
-            serverUrl = raw
         }
-        return nil
     }
 
     func autoPair() async {
+        guard !isPaired, !pairingBusy else { return }
         guard !BuildConfig.autoPairKey.isEmpty else {
-            pairingError = "Auto-pair key not baked into this build. Paste Pairing Token."
+            pairingError = "AUTO_PAIR_KEY missing in build (set in Codemagic auto_pair group)."
+            log("AUTO_PAIR_KEY missing in build")
             return
         }
         pairingBusy = true
         pairingError = ""
+        log("Auto-connecting to \(serverUrl)...")
         do {
             let res = try await ApiClient.autoPair(
                 serverUrl: serverUrl,
@@ -192,53 +194,40 @@ final class AgentManager: ObservableObject {
             )
             finishPairing(res)
         } catch {
-            pairingError = "Auto-pair: \(error.localizedDescription)"
-            log("Auto-pair failed")
-        }
-        pairingBusy = false
-    }
-
-    func pair(token: String) async {
-        pairingBusy = true
-        pairingError = ""
-        do {
-            let res = try await ApiClient.pair(
-                serverUrl: serverUrl,
-                pairingToken: token,
-                deviceName: deviceName
-            )
-            finishPairing(res)
-        } catch {
             pairingError = error.localizedDescription
-            log("Pair failed: \(error.localizedDescription)")
+            log("Retry needed: \(error.localizedDescription)")
         }
         pairingBusy = false
     }
 
     private func finishPairing(_ res: ApiClient.PairResult) {
+        autoPairLoopTask?.cancel()
         SharedConfig.serverUrl = serverUrl
         SharedConfig.deviceId = res.deviceId
         SharedConfig.deviceToken = res.deviceToken
         SharedConfig.deviceName = deviceName
         SharedConfig.skipAutoPairOnce = false
         isPaired = true
-        log("Paired successfully")
+        pairingError = ""
+        log("Connected to VPS")
         startConnectedServices()
     }
 
-    func unpair() {
-        stopConnectedServices()
-        SharedConfig.clearPairing()
-        SharedConfig.skipAutoPairOnce = true
-        isPaired = false
-        log("Unpaired")
-    }
-
     func reconnect() {
-        guard isPaired else { return }
+        if !isPaired {
+            Task { await autoPair() }
+            return
+        }
         log("Reconnecting relay...")
         connectWebSocket()
         Task { await syncTelemetry() }
+    }
+
+    func resetAndReconnect() {
+        stopConnectedServices()
+        SharedConfig.clearPairing()
+        isPaired = false
+        startAutoPairLoop()
     }
 
     func startConnectedServices() {

@@ -28,7 +28,13 @@ enum SharedConfig {
     }
 
     static var serverUrl: String {
-        get { store.string(forKey: Keys.serverUrl) ?? BuildConfig.defaultServerUrl }
+        get {
+            let stored = store.string(forKey: Keys.serverUrl) ?? ""
+            if stored.isEmpty || stored.contains("192.168.1.33") {
+                return BuildConfig.defaultServerUrl
+            }
+            return stored
+        }
         set { store.set(normalizeServerUrl(newValue), forKey: Keys.serverUrl) }
     }
 

@@ -11,7 +11,6 @@ private let textMuted = Color(red: 0.55, green: 0.61, blue: 0.71)
 
 struct ContentView: View {
     @EnvironmentObject private var agent: AgentManager
-    @State private var pairingToken: String = ""
 
     var body: some View {
         ZStack {
@@ -20,14 +19,15 @@ struct ContentView: View {
                 VStack(spacing: 14) {
                     headerView
                     if !agent.isPaired {
-                        pairingCard
-                    } else {
-                        broadcastCard
-                        kpiStrip
-                        telemetryCard
-                        logsCard
-                        Button(action: { agent.unpair() }) {
-                            Label("Disconnect & Unpair iPhone", systemImage: "link.badge.plus")
+                        connectingBanner
+                    }
+                    broadcastCard
+                    kpiStrip
+                    telemetryCard
+                    logsCard
+                    if agent.isPaired {
+                        Button(action: { agent.resetAndReconnect() }) {
+                            Label("Reset & Reconnect", systemImage: "arrow.triangle.2.circlepath")
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundColor(accentRose)
                                 .frame(maxWidth: .infinity)
@@ -64,8 +64,8 @@ struct ContentView: View {
                 }
             }
             Spacer()
-            let pillColor = agent.isBroadcasting ? accentCyan : (agent.wsConnected ? accentEmerald : textMuted)
-            let pillText = agent.isBroadcasting ? "LIVE" : (agent.wsConnected ? "ONLINE" : "OFFLINE")
+            let pillColor = agent.isBroadcasting ? accentCyan : (agent.wsConnected ? accentEmerald : accentAmber)
+            let pillText = agent.isBroadcasting ? "LIVE" : (agent.wsConnected ? "ONLINE" : (agent.isPaired ? "RECONNECT" : "CONNECTING"))
             HStack(spacing: 6) {
                 Circle().fill(pillColor).frame(width: 7, height: 7)
                 Text(pillText)
@@ -80,88 +80,36 @@ struct ContentView: View {
         }
     }
 
-    private var pairingCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Pair with Self-Hosted Dashboard")
-                .font(.subheadline.weight(.semibold))
-                .foregroundColor(.white)
-            Text("iPhone aur PC same Wi-Fi par hone chahiye. Dashboard se QR JSON ya pairing token copy karke Paste dabao.")
-                .font(.caption)
+    private var connectingBanner: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(agent.pairingBusy ? "Auto-connecting to VPS..." : "Auto-Connect Pending")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(.white)
+                Spacer()
+                Button(action: { Task { await agent.autoPair() } }) {
+                    Text("Retry")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(Color(red: 0.02, green: 0.06, blue: 0.11))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(accentCyan)
+                        .clipShape(Capsule())
+                }
+            }
+            Text("Server: \(agent.serverUrl)")
+                .font(.caption.monospaced())
                 .foregroundColor(textMuted)
-
-            TextField("Server URL (http://13.140.200.211:3001)", text: $agent.serverUrl)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .padding(10)
-                .background(bgDark)
-                .cornerRadius(10)
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(borderDark))
-
-            TextField("Pairing Token (MMO-XXXX-XXXX-XXXX)", text: $pairingToken)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .padding(10)
-                .background(bgDark)
-                .cornerRadius(10)
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(borderDark))
-
-            TextField("Device Name", text: $agent.deviceName)
-                .padding(10)
-                .background(bgDark)
-                .cornerRadius(10)
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(borderDark))
-
             if !agent.pairingError.isEmpty {
                 Text(agent.pairingError)
                     .font(.caption)
-                    .foregroundColor(accentRose)
-            }
-
-            if !BuildConfig.autoPairKey.isEmpty {
-                Button(action: { Task { await agent.autoPair() } }) {
-                    Text(agent.pairingBusy ? "Auto-Pairing..." : "Auto-Pair Now")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundColor(Color(red: 0.02, green: 0.06, blue: 0.11))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(accentEmerald)
-                        .cornerRadius(12)
-                }
-                .disabled(agent.pairingBusy)
-            }
-
-            HStack(spacing: 10) {
-                Button(action: {
-                    if let tok = agent.pasteFromClipboard() {
-                        pairingToken = tok
-                    }
-                }) {
-                    Label("Paste", systemImage: "doc.on.clipboard")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(bgDark)
-                        .cornerRadius(12)
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderDark))
-                }
-
-                Button(action: { Task { await agent.pair(token: pairingToken) } }) {
-                    Text(agent.pairingBusy ? "Pairing..." : "Pair Device")
-                        .font(.subheadline.weight(.bold))
-                        .foregroundColor(Color(red: 0.02, green: 0.06, blue: 0.11))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(accentCyan)
-                        .cornerRadius(12)
-                }
-                .disabled(agent.pairingBusy || pairingToken.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .foregroundColor(accentAmber)
             }
         }
-        .padding(16)
+        .padding(14)
         .background(cardDark)
-        .cornerRadius(16)
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(borderDark))
+        .cornerRadius(14)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(accentAmber.opacity(0.5)))
     }
 
     private var broadcastCard: some View {
