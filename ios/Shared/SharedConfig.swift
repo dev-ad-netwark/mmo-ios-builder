@@ -52,7 +52,7 @@ enum SharedConfig {
             let v = store.integer(forKey: Keys.streamFps)
             return v == 0 ? 8 : min(max(v, 2), 15)
         }
-        set { store.set(min(max(v, 2), 15), forKey: Keys.streamFps) }
+        set { store.set(min(max(newValue, 2), 15), forKey: Keys.streamFps) }
     }
 
     static var streamQuality: Int {
@@ -60,7 +60,7 @@ enum SharedConfig {
             let v = store.integer(forKey: Keys.streamQuality)
             return v == 0 ? 60 : min(max(v, 25), 90)
         }
-        set { store.set(min(max(v, 25), 90), forKey: Keys.streamQuality) }
+        set { store.set(min(max(newValue, 25), 90), forKey: Keys.streamQuality) }
     }
 
     static var streamWidth: Int {
@@ -68,7 +68,7 @@ enum SharedConfig {
             let v = store.integer(forKey: Keys.streamWidth)
             return v == 0 ? 540 : min(max(v, 360), 720)
         }
-        set { store.set(min(max(v, 360), 720), forKey: Keys.streamWidth) }
+        set { store.set(min(max(newValue, 360), 720), forKey: Keys.streamWidth) }
     }
 
     static var skipAutoPairOnce: Bool {
