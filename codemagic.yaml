@@ -3,6 +3,9 @@ workflows:
     name: Build iOS IPA (Unsigned for Sideloadly)
     instance_type: mac_mini_m2
     max_build_duration: 30
+    environment:
+      groups:
+        - auto_pair
     scripts:
       - name: Check Xcode & install XcodeGen
         script: |
